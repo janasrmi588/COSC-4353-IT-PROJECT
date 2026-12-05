@@ -267,6 +267,8 @@ describe("a regular user cannot use admin actions", () => {
     ["delete", `/api/services/${SOME_ID}`],
     ["get", "/api/queue"],
     ["post", "/api/queue/serve-next"],
+    ["post", `/api/queue/${SOME_ID}/remove`],
+    ["post", `/api/queue/${SOME_ID}/move`],
     ["get", "/api/reports/users"],
     ["get", "/api/reports/usage"],
     ["get", "/api/reports/services"],
@@ -371,6 +373,49 @@ describe("queue, history and notification routes", () => {
 
     expect(left.status).toBe(200);
     expect(left.body.entry.status).toBe("canceled");
+  });
+
+  test("an admin moves and removes users", async () => {
+    const service = await addService();
+    const passwordHash = await bcrypt.hash(PASSWORD, 4);
+    await UserCredentials.create({
+      email: "second@uh.edu",
+      passwordHash,
+      role: "user",
+    });
+    const first = await join(service.id);
+    const second = await join(service.id, await logIn("second@uh.edu"));
+
+    const moved = await call(
+      "post",
+      `/api/queue/${second.body.entry.id}/move`,
+      adminToken,
+    ).send({ direction: "up" });
+    expect(moved.status).toBe(200);
+    expect(moved.body.entry.position).toBe(1);
+    expect(moved.body.message).toBe("Moved second@uh.edu to position 1.");
+
+    const removed = await call(
+      "post",
+      `/api/queue/${first.body.entry.id}/remove`,
+      adminToken,
+    );
+    expect(removed.status).toBe(200);
+    expect(removed.body.entry.status).toBe("canceled");
+
+    const line = await call(
+      "get",
+      `/api/queue?serviceId=${service.id}`,
+      adminToken,
+    );
+    expect(line.body.queue.map((e) => e.userEmail)).toEqual(["second@uh.edu"]);
+
+    const badMove = await call(
+      "post",
+      `/api/queue/${second.body.entry.id}/move`,
+      adminToken,
+    ).send({ direction: "sideways" });
+    expect(badMove.status).toBe(400);
   });
 
   test("passes on queue errors", async () => {

@@ -145,7 +145,8 @@ async function loadServiceList(line) {
 // What the front end gets for one entry. `position` is 1-based inside `line`.
 // Pass index -1 for entries that are no longer waiting.
 function describeEntry(entry, line, index, serviceList = []) {
-  const { userId, ...rest } = entry;
+  const rest = { ...entry };
+  delete rest.userId;
   const position = index === -1 ? null : index + 1;
 
   return {
@@ -444,4 +445,149 @@ export async function serveNext(adminEmail, body) {
   await notifyFrontOfLine(await getWaitingEntries(entry.serviceId));
 
   return { success: true, status: 200, entry: describeEntry(entry, [], -1) };
+}
+
+// ---------- administrators: remove / move ----------
+
+export const MOVE_DIRECTIONS = ["up", "down"];
+
+// Take a waiting user out of the line (for example, they walked away).
+export async function removeEntry(adminEmail, entryId) {
+  const denied = await checkRole(adminEmail, "administrator");
+  if (denied.success === false) return denied;
+
+  if (!isValidId(entryId)) {
+    return fail(400, BAD_ENTRY_ID);
+  }
+
+  // One atomic update, so removing twice cannot cancel the entry twice.
+  const doc = await QueueEntry.findOneAndUpdate(
+    { _id: entryId, status: "waiting" },
+    { status: "canceled", finishedAt: new Date() },
+    { returnDocument: "after" },
+  ).lean();
+
+  if (!doc) {
+    return (await QueueEntry.exists({ _id: entryId }))
+      ? fail(409, "This user is no longer waiting.")
+      : fail(404, "Queue entry not found.");
+  }
+
+  const entry = toEntryView(doc);
+
+  await createNotification({
+    userId: entry.userId,
+    entryId: entry.id,
+    type: "status",
+    message: `An administrator removed you from the ${entry.serviceName} queue.`,
+  });
+  // Whoever is now at the front gets their "almost up" notice.
+  await notifyFrontOfLine(await getWaitingEntries(entry.serviceId));
+
+  return { success: true, status: 200, entry: describeEntry(entry, [], -1) };
+}
+
+// The number compareEntries sorts by inside a priority group. Older entries
+// without a sortOrder fall back to their arrival time.
+function orderKey(entry) {
+  return Number.isFinite(entry.sortOrder)
+    ? entry.sortOrder
+    : new Date(entry.joinedAt).getTime();
+}
+
+// The sortOrder value as stored, for "only if unchanged" updates.
+function storedOrder(entry) {
+  return Number.isFinite(entry.sortOrder) ? entry.sortOrder : null;
+}
+
+// Move a waiting user one place up or down. They only swap with the
+// neighbor in the same service and priority, so priority order always holds.
+export async function moveEntry(adminEmail, entryId, body) {
+  const denied = await checkRole(adminEmail, "administrator");
+  if (denied.success === false) return denied;
+
+  if (!isValidId(entryId)) {
+    return fail(400, BAD_ENTRY_ID);
+  }
+
+  const data =
+    body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  if (!MOVE_DIRECTIONS.includes(data.direction)) {
+    return fail(400, 'Direction must be "up" or "down".');
+  }
+
+  const doc = await QueueEntry.findById(entryId).lean();
+  if (!doc) {
+    return fail(404, "Queue entry not found.");
+  }
+  if (doc.status !== "waiting") {
+    return fail(409, "This user is no longer waiting.");
+  }
+
+  const line = await getWaitingEntries(String(doc.serviceId));
+  const index = line.findIndex((e) => e.id === entryId);
+  const step = data.direction === "up" ? -1 : 1;
+  const entry = line[index];
+  const neighbor = line[index + step];
+
+  if (!neighbor || neighbor.priority !== entry.priority) {
+    return fail(
+      409,
+      data.direction === "up"
+        ? "This user is already first in their priority group."
+        : "This user is already last in their priority group.",
+    );
+  }
+
+  const entryKey = orderKey(entry);
+  const neighborKey = orderKey(neighbor);
+
+  // Normally the two swap numbers. If they share one (joined in the same
+  // millisecond), the one moving gets a number just past the neighbor's.
+  let newEntryKey = neighborKey;
+  let newNeighborKey = entryKey;
+  if (entryKey === neighborKey) {
+    newEntryKey = neighborKey + step;
+    newNeighborKey = neighborKey;
+  }
+
+  // Each update only applies if nobody changed that entry in the meantime.
+  const movedEntry = await QueueEntry.updateOne(
+    { _id: entry.id, status: "waiting", sortOrder: storedOrder(entry) },
+    { sortOrder: newEntryKey },
+  );
+  const movedNeighbor =
+    movedEntry.modifiedCount === 1
+      ? await QueueEntry.updateOne(
+          {
+            _id: neighbor.id,
+            status: "waiting",
+            sortOrder: storedOrder(neighbor),
+          },
+          { sortOrder: newNeighborKey },
+        )
+      : { modifiedCount: 0 };
+
+  if (movedEntry.modifiedCount !== 1 || movedNeighbor.modifiedCount !== 1) {
+    // Undo the first half so the line is exactly as it was.
+    if (movedEntry.modifiedCount === 1) {
+      await QueueEntry.updateOne(
+        { _id: entry.id, sortOrder: newEntryKey },
+        { sortOrder: storedOrder(entry) },
+      );
+    }
+    return fail(409, "The queue changed. Please refresh and try again.");
+  }
+
+  const newLine = await getWaitingEntries(entry.serviceId);
+  // Someone may have moved into the first spots.
+  await notifyFrontOfLine(newLine);
+
+  const serviceList = await loadServiceList(newLine);
+  const newIndex = newLine.findIndex((e) => e.id === entry.id);
+  return {
+    success: true,
+    status: 200,
+    entry: describeEntry(newLine[newIndex], newLine, newIndex, serviceList),
+  };
 }
