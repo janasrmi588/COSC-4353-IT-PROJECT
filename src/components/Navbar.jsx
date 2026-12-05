@@ -15,6 +15,7 @@ const ADMIN_LINKS = [
   { to: "/admin/dashboard", label: "Dashboard" },
   { to: "/admin/queue", label: "Queue Management" },
   { to: "/admin/services", label: "Services" },
+  { to: "/admin/reports", label: "Reports" },
 ];
 
 function Navbar() {
