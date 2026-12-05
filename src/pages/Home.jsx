@@ -3,6 +3,7 @@ import { fetchServices } from "../data/servicesApi";
 import { fetchMyQueues, joinQueue, leaveQueue } from "../data/queueAPI";
 import { getStoredUser } from "../data/useNotifications";
 import { useAutoRefresh } from "../data/useAutoRefresh";
+import TroubleshootingAssistant from "../components/TroubleshootingAssistant";
 
 function Home() {
   const user = getStoredUser();
@@ -101,6 +102,16 @@ function Home() {
     setReloadCount((n) => n + 1);
   };
 
+  function handleIssueSolved() {
+    setTitle("");
+    setDescription("");
+    setServiceId("");
+    setError("");
+    setNotice(
+      "Glad the suggestions helped! No ticket was submitted.",
+    );
+  }
+
   return (
     <div className="home-page">
       <main className="home-content">
@@ -152,8 +163,13 @@ function Home() {
               required
             />
 
-            <button type="submit" disabled={submitting}>
-              {submitting ? "Joining..." : "Submit Ticket"}
+            <TroubleshootingAssistant
+                title={title}
+                description={description}
+                onSolved={handleIssueSolved}
+              />
+              <button type="submit" disabled={submitting}>
+                {submitting ? "Joining..." : "Submit Ticket"}
             </button>
           </form>
         </div>

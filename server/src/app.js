@@ -10,6 +10,8 @@ import queueRoutes from "./modules/queue/queue.routes.js";
 import historyRoutes from "./modules/history/history.routes.js";
 import reportRoutes from "./modules/reports/reports.routes.js";
 
+import troubleshootingRoutes from "./modules/troubleshooting/troubleshooting.routes.js";
+
 export function createApp() {
   const app = express();
 
@@ -27,6 +29,8 @@ export function createApp() {
   app.use("/api/queue", requireAuth, queueRoutes);
   app.use("/api/history", requireAuth, historyRoutes);
   app.use("/api/reports", requireAuth, reportRoutes);
+
+  app.use("/api/troubleshooting", requireAuth, troubleshootingRoutes);
 
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
