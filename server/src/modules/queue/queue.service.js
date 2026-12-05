@@ -568,7 +568,7 @@ export async function moveEntry(adminEmail, entryId, body) {
         )
       : { modifiedCount: 0 };
 
-  if (movedEntry.modifiedCount !== 1 || movedNeighbor.modifiedCount !== 1) {
+  if (movedEntry.modifiedCount !== 1 || movedNeighbor.matchedCount !== 1) {
     // Undo the first half so the line is exactly as it was.
     if (movedEntry.modifiedCount === 1) {
       await QueueEntry.updateOne(
