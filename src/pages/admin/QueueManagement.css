@@ -43,3 +43,25 @@
   background: #e6f6ec;
   color: #1c6b3a;
 }
+
+.qm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.qm-actions .admin-btn {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.qm-actions .admin-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.admin-btn.danger {
+  border-color: #e3a6a6;
+  color: #9b1c1c;
+}

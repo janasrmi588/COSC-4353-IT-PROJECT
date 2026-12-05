@@ -24,6 +24,8 @@ import {
   joinQueue,
   leaveQueue,
   listMyQueues,
+  moveEntry,
+  removeEntry,
   serveNext,
   viewQueue,
 } from "../src/modules/queue/queue.service.js";
@@ -182,6 +184,8 @@ describe("Access control", () => {
     "my queues": (email) => listMyQueues(email),
     "view queue": (email) => viewQueue(email, reset.id),
     "serve next": (email) => serveNext(email, { serviceId: reset.id }),
+    remove: (email, entryId) => removeEntry(email, entryId),
+    move: (email, entryId) => moveEntry(email, entryId, { direction: "down" }),
   };
 
   // Users only: join, leave, my queues. Administrators only: view, serve.
@@ -191,6 +195,8 @@ describe("Access control", () => {
     ["my queues", "admin@uh.edu"],
     ["view queue", "alice@uh.edu"],
     ["serve next", "alice@uh.edu"],
+    ["remove", "alice@uh.edu"],
+    ["move", "alice@uh.edu"],
   ])("%s refuses %s with 403", async (name, email) => {
     const entry = await join("alice@uh.edu", reset);
 
@@ -715,5 +721,254 @@ describe("Notifications", () => {
     await serveNext("admin@uh.edu", { serviceId: reset.id }); // nobody waiting
 
     expect(await Notification.countDocuments()).toBe(0);
+  });
+});
+
+// ---------- administrators: remove ----------
+
+describe("Remove", () => {
+  test("an admin removes a waiting user", async () => {
+    const entry = await join("alice@uh.edu", reset);
+
+    const result = await removeEntry("admin@uh.edu", entry.id);
+
+    expect(result.status).toBe(200);
+    expect(result.entry).toMatchObject({ status: "canceled", position: null });
+    expect(result.entry.userId).toBeUndefined();
+
+    const saved = await QueueEntry.findById(entry.id).lean();
+    expect(saved.status).toBe("canceled");
+    expect(saved.finishedAt).toBeInstanceOf(Date);
+  });
+
+  test("the removed user is notified", async () => {
+    const entry = await join("alice@uh.edu", reset);
+
+    await removeEntry("admin@uh.edu", entry.id);
+
+    const note = await Notification.findOne({
+      userId: alice._id,
+      message: /removed you/i,
+    }).lean();
+    expect(note.message).toBe(
+      "An administrator removed you from the Password Reset queue.",
+    );
+    expect(String(note.entryId)).toBe(entry.id);
+  });
+
+  test("the people behind move up and the new front is told", async () => {
+    const first = await join("alice@uh.edu", reset);
+    await join("bob@uh.edu", reset);
+    await join("carol@uh.edu", reset);
+
+    await removeEntry("admin@uh.edu", first.id);
+
+    const view = await viewQueue("admin@uh.edu", reset.id);
+    expect(view.queue.map((e) => e.userEmail)).toEqual([
+      "bob@uh.edu",
+      "carol@uh.edu",
+    ]);
+    expect(await messagesFor(carol)).toContain(
+      "You are almost up for Password Reset.",
+    );
+  });
+
+  test("removing twice returns 409", async () => {
+    const entry = await join("alice@uh.edu", reset);
+    await removeEntry("admin@uh.edu", entry.id);
+
+    const again = await removeEntry("admin@uh.edu", entry.id);
+
+    expect(again.status).toBe(409);
+    expect(again.message).toMatch(/no longer waiting/i);
+  });
+
+  test("a served entry cannot be removed", async () => {
+    const entry = await join("alice@uh.edu", reset);
+    await serveNext("admin@uh.edu", { serviceId: reset.id });
+
+    expect((await removeEntry("admin@uh.edu", entry.id)).status).toBe(409);
+    expect((await QueueEntry.findById(entry.id).lean()).status).toBe("served");
+  });
+
+  test("bad and unknown ids", async () => {
+    expect((await removeEntry("admin@uh.edu", "not-an-id")).status).toBe(400);
+    expect((await removeEntry("admin@uh.edu", undefined)).status).toBe(400);
+    expect(
+      (await removeEntry("admin@uh.edu", "0123456789abcdef01234567")).status,
+    ).toBe(404);
+  });
+});
+
+// ---------- administrators: move up / down ----------
+
+describe("Move", () => {
+  async function order(target) {
+    const view = await viewQueue("admin@uh.edu", target.id);
+    return view.queue.map((e) => e.userEmail);
+  }
+
+  test("moving down swaps with the next person", async () => {
+    const first = await join("alice@uh.edu", reset);
+    await join("bob@uh.edu", reset);
+    await join("carol@uh.edu", reset);
+
+    const result = await moveEntry("admin@uh.edu", first.id, {
+      direction: "down",
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.entry).toMatchObject({ userEmail: "alice@uh.edu", position: 2 });
+    expect(await order(reset)).toEqual([
+      "bob@uh.edu",
+      "alice@uh.edu",
+      "carol@uh.edu",
+    ]);
+  });
+
+  test("moving up swaps with the person ahead", async () => {
+    await join("alice@uh.edu", reset);
+    await join("bob@uh.edu", reset);
+    const last = await join("carol@uh.edu", reset);
+
+    const result = await moveEntry("admin@uh.edu", last.id, { direction: "up" });
+
+    expect(result.entry.position).toBe(2);
+    expect(await order(reset)).toEqual([
+      "alice@uh.edu",
+      "carol@uh.edu",
+      "bob@uh.edu",
+    ]);
+  });
+
+  test("up then down puts everyone back", async () => {
+    await join("alice@uh.edu", reset);
+    const second = await join("bob@uh.edu", reset);
+
+    await moveEntry("admin@uh.edu", second.id, { direction: "up" });
+    await moveEntry("admin@uh.edu", second.id, { direction: "down" });
+
+    expect(await order(reset)).toEqual(["alice@uh.edu", "bob@uh.edu"]);
+  });
+
+  test("cannot move past either end of the line", async () => {
+    const first = await join("alice@uh.edu", reset);
+    const last = await join("bob@uh.edu", reset);
+
+    const up = await moveEntry("admin@uh.edu", first.id, { direction: "up" });
+    const down = await moveEntry("admin@uh.edu", last.id, {
+      direction: "down",
+    });
+
+    expect(up.status).toBe(409);
+    expect(up.message).toMatch(/already first/i);
+    expect(down.status).toBe(409);
+    expect(down.message).toMatch(/already last/i);
+    expect(await order(reset)).toEqual(["alice@uh.edu", "bob@uh.edu"]);
+  });
+
+  test("cannot move ahead of a higher priority group", async () => {
+    // Same service, but one entry was given high priority directly.
+    const high = await QueueEntry.create(
+      rawEntry(reset, carol, { priority: "high", ticketNumber: "Q-99" }),
+    );
+    const low = await join("alice@uh.edu", reset);
+
+    const result = await moveEntry("admin@uh.edu", low.id, { direction: "up" });
+
+    expect(result.status).toBe(409);
+    const view = await viewQueue("admin@uh.edu", reset.id);
+    expect(view.queue[0].id).toBe(String(high._id));
+  });
+
+  test("only swaps within the same service", async () => {
+    await join("alice@uh.edu", hardware);
+    const only = await join("bob@uh.edu", reset);
+
+    const result = await moveEntry("admin@uh.edu", only.id, {
+      direction: "up",
+    });
+
+    expect(result.status).toBe(409);
+  });
+
+  test("entries that joined in the same millisecond can still be moved", async () => {
+    const same = { sortOrder: 1000, joinedAt: new Date("2026-01-01T09:00:00Z") };
+    const a = await QueueEntry.create(
+      rawEntry(reset, alice, { ...same, ticketNumber: "Q-1" }),
+    );
+    const b = await QueueEntry.create(
+      rawEntry(reset, bob, { ...same, ticketNumber: "Q-2" }),
+    );
+    const before = await order(reset);
+    const second = before[1] === "alice@uh.edu" ? a : b;
+
+    const result = await moveEntry("admin@uh.edu", String(second._id), {
+      direction: "up",
+    });
+
+    expect(result.status).toBe(200);
+    expect(await order(reset)).toEqual([before[1], before[0]]);
+  });
+
+  test("the person moved to the front is told they are almost up", async () => {
+    await join("alice@uh.edu", reset);
+    await join("bob@uh.edu", reset);
+    const third = await join("carol@uh.edu", reset);
+
+    await moveEntry("admin@uh.edu", third.id, { direction: "up" });
+
+    expect(await messagesFor(carol)).toContain(
+      "You are almost up for Password Reset.",
+    );
+  });
+
+  test("rejects a bad direction, bad ids and finished entries", async () => {
+    const entry = await join("alice@uh.edu", reset);
+    await join("bob@uh.edu", reset);
+
+    for (const body of [{}, { direction: "left" }, null, ["up"]]) {
+      expect((await moveEntry("admin@uh.edu", entry.id, body)).status).toBe(
+        400,
+      );
+    }
+    expect(
+      (await moveEntry("admin@uh.edu", "nope", { direction: "up" })).status,
+    ).toBe(400);
+    expect(
+      (
+        await moveEntry("admin@uh.edu", "0123456789abcdef01234567", {
+          direction: "up",
+        })
+      ).status,
+    ).toBe(404);
+
+    await leaveQueue("alice@uh.edu", entry.id);
+    const finished = await moveEntry("admin@uh.edu", entry.id, {
+      direction: "down",
+    });
+    expect(finished.status).toBe(409);
+  });
+
+  test("answers 409 and changes nothing if the line changed meanwhile", async () => {
+    await join("alice@uh.edu", reset);
+    const second = await join("bob@uh.edu", reset);
+
+    // Make the neighbor's update find nothing, as if another admin moved them.
+    const realUpdate = QueueEntry.updateOne.bind(QueueEntry);
+    let calls = 0;
+    vi.spyOn(QueueEntry, "updateOne").mockImplementation((filter, update) => {
+      calls += 1;
+      if (calls === 2) return Promise.resolve({ modifiedCount: 0 });
+      return realUpdate(filter, update);
+    });
+
+    const result = await moveEntry("admin@uh.edu", second.id, {
+      direction: "up",
+    });
+
+    vi.restoreAllMocks();
+    expect(result.status).toBe(409);
+    expect(await order(reset)).toEqual(["alice@uh.edu", "bob@uh.edu"]);
   });
 });

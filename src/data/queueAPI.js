@@ -48,6 +48,21 @@ export function fetchQueue(adminEmail, serviceId) {
   return request(`${API_URL}${withEmail(adminEmail, extra)}`);
 }
 
+export function removeFromQueue(adminEmail, entryId) {
+  return request(`${API_URL}/${entryId}/remove${withEmail(adminEmail)}`, {
+    method: "POST",
+  });
+}
+
+// `direction` is "up" or "down".
+export function moveInQueue(adminEmail, entryId, direction) {
+  return request(`${API_URL}/${entryId}/move${withEmail(adminEmail)}`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ direction }),
+  });
+}
+
 export function serveNextUser(adminEmail, serviceId) {
   return request(`${API_URL}/serve-next${withEmail(adminEmail)}`, {
     method: "POST",

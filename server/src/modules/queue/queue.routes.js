@@ -3,6 +3,8 @@ import {
   joinQueue,
   leaveQueue,
   listMyQueues,
+  moveEntry,
+  removeEntry,
   serveNext,
   viewQueue,
 } from "./queue.service.js";
@@ -46,6 +48,24 @@ router.post("/:id/leave", async (req, res) => {
   const result = await leaveQueue(req.user.email, req.params.id);
   return sendResult(res, result, (r) => ({
     message: "You left the queue.",
+    entry: r.entry,
+  }));
+});
+
+// Administrators only: take a waiting user out of the line.
+router.post("/:id/remove", async (req, res) => {
+  const result = await removeEntry(req.user.email, req.params.id);
+  return sendResult(res, result, (r) => ({
+    message: "User removed from the queue.",
+    entry: r.entry,
+  }));
+});
+
+// Administrators only: body { direction: "up" | "down" }.
+router.post("/:id/move", async (req, res) => {
+  const result = await moveEntry(req.user.email, req.params.id, req.body);
+  return sendResult(res, result, (r) => ({
+    message: `Moved ${r.entry.userEmail} to position ${r.entry.position}.`,
     entry: r.entry,
   }));
 });
