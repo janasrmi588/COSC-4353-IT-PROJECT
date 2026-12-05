@@ -1,0 +1,89 @@
+.troubleshooting-assistant {
+  margin: 20px 0;
+  padding: 18px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f0f7ff;
+}
+
+.troubleshooting-assistant h3 {
+  margin: 0 0 8px;
+}
+
+.troubleshooting-assistant p {
+  margin: 8px 0 12px;
+  line-height: 1.5;
+}
+
+.troubleshooting-assistant button {
+  width: auto;
+  margin: 4px 8px 4px 0;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.troubleshooting-assistant button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.troubleshooting-suggestion {
+  margin-top: 16px;
+}
+
+.troubleshooting-suggestion h4 {
+  margin-bottom: 6px;
+}
+
+.troubleshooting-suggestion ol {
+  padding-left: 22px;
+}
+
+.troubleshooting-suggestion li {
+  margin-bottom: 8px;
+  line-height: 1.5;
+}
+
+.troubleshooting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.troubleshooting-assistant {
+  margin: 20px 0 24px;
+  padding: 20px;
+  background: #f0f7ff;
+  border: 1px solid #dbe5f1;
+  border-radius: 12px;
+}
+
+.troubleshooting-assistant .troubleshooting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.troubleshooting-assistant .troubleshooting-actions button {
+  width: auto;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid #2563eb;
+  border-radius: 8px;
+}
+
+.troubleshooting-assistant .troubleshooting-actions button:first-child {
+  background: #2563eb;
+  color: white;
+}
+
+.troubleshooting-assistant .troubleshooting-actions button:last-child {
+  background: white;
+  color: #2563eb;
+}
+
+.troubleshooting-assistant .troubleshooting-actions button:last-child:hover {
+  background: #e8f0ff;
+}
