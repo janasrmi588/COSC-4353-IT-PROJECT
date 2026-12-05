@@ -1,9 +1,4 @@
-import {
-  BrowserRouter,
-  Outlet,
-  Routes,
-  Route,
-} from "react-router-dom";
+import { BrowserRouter, Outlet, Routes, Route } from "react-router-dom";
 
 import Login from "./pages/Login";
 import Home from "./pages/Home";
@@ -12,6 +7,7 @@ import QueueStatus from "./pages/QueueStatus";
 import QueueManagement from "./pages/admin/QueueManagement";
 import ServiceManagement from "./pages/admin/ServiceManagement";
 import AdminDashboard from "./pages/admin/AdminDashboard";
+import Reports from "./pages/admin/Reports";
 import Dashboard from "./pages/Dashboard";
 import Register from "./pages/Register";
 
@@ -101,6 +97,15 @@ function App() {
             element={
               <ProtectedRoute allowedRole="administrator">
                 <ServiceManagement />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/reports"
+            element={
+              <ProtectedRoute allowedRole="administrator">
+                <Reports />
               </ProtectedRoute>
             }
           />
