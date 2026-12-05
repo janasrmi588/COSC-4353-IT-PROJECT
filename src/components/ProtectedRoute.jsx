@@ -3,13 +3,13 @@ import { Navigate } from "react-router-dom";
 function ProtectedRoute({ children, allowedRole }) {
   const user = JSON.parse(sessionStorage.getItem("user"));
 
-  // Nobody is logged in
+  // Not logged in
   if (!user) {
     return <Navigate to="/" replace />;
   }
 
-  // Someone is logged in, but they have the wrong role
-  if (user.role !== allowedRole) {
+  // Logged in, but wrong role
+  if (allowedRole && user.role !== allowedRole) {
     if (user.role === "administrator") {
       return <Navigate to="/admin/services" replace />;
     }
@@ -17,7 +17,6 @@ function ProtectedRoute({ children, allowedRole }) {
     return <Navigate to="/dashboard" replace />;
   }
 
-  // Correct role, so show the page
   return children;
 }
 
