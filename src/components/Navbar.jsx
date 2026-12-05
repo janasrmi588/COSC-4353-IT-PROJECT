@@ -1,6 +1,10 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
+import { authFetch } from "../data/authFetch";
 import { getStoredUser } from "../data/useNotifications";
 import styles from "./Navbar.module.css";
+
+const LOGOUT_URL = "http://localhost:3001/api/auth/logout";
+const LOGOUT_TIMEOUT_MS = 5000;
 
 // Links shown for each role. `end` makes the link highlight only on an exact
 // match, so "/admin/queue" does not light up "/admin".
@@ -26,11 +30,21 @@ function Navbar() {
   const links = isAdmin ? ADMIN_LINKS : user ? USER_LINKS : [];
   const brandTarget = isAdmin ? "/admin/dashboard" : user ? "/dashboard" : "/";
 
-  // Login saves the user in sessionStorage (see Login.jsx); logging out just
-  // removes it and returns to the login page.
-  function handleLogout() {
-    sessionStorage.removeItem("user");
-    navigate("/");
+  // Ends the session on the server, then forgets the user and token saved by
+  // Login.jsx. They are removed even if the server cannot be reached.
+  async function handleLogout() {
+    try {
+      await authFetch(LOGOUT_URL, {
+        method: "POST",
+        signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+      });
+    } catch {
+      // Still log out on this device.
+    } finally {
+      sessionStorage.removeItem("user");
+      sessionStorage.removeItem("token");
+      navigate("/");
+    }
   }
 
   return (

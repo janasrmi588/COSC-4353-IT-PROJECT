@@ -66,7 +66,7 @@ export function useNotifications(email) {
     async (id) => {
       setError("");
       try {
-        const response = await fetch(
+        const response = await authFetch(
           `${API_URL}/${id}/read?email=${encodeURIComponent(email)}`,
           { method: "PATCH" },
         );
