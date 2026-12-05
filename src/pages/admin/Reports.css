@@ -1,0 +1,55 @@
+.report-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+/* The primary hover colour keeps the white label readable on the open tab. */
+.report-tabs .admin-btn.primary:hover {
+  background: #2f4fc4;
+}
+
+.report-field {
+  flex: 0 1 160px;
+  min-width: 140px;
+}
+
+.report-field input {
+  padding: 8px 12px;
+  border: 1px solid #d3d8e4;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 14px;
+}
+
+.admin-page .admin-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.report-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 20px;
+}
+
+.report-summary div {
+  flex: 1;
+  min-width: 150px;
+  padding: 12px 16px;
+  border: 1px solid #e3e6ee;
+  border-radius: 8px;
+}
+
+.report-summary dt {
+  font-size: 13px;
+  color: #5f6577;
+}
+
+.report-summary dd {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+}

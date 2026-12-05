@@ -1,12 +1,6 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  services,
-  queueEntries,
-  notifications,
-  mockCurrentUser,
-} from "../data/queueMockData";
-import { getActiveEntries } from "../data/queueHelpers";
+import { getStoredUser, useNotifications } from "../data/useNotifications";
+import { useMyQueues } from "../data/useMyQueues";
 import styles from "./Dashboard.module.css";
 
 const STATUS_LABEL = {
@@ -39,33 +33,39 @@ function formatTime(iso) {
   });
 }
 
-function Dashboard({
-  entries = queueEntries,
-  serviceList = services,
-  notificationList = notifications,
-  currentUser = mockCurrentUser,
-}) {
-  const [readIds, setReadIds] = useState([]);
-
-  const active = getActiveEntries(entries, serviceList, currentUser.email);
+function Dashboard() {
+  const loggedInEmail = getStoredUser()?.email;
+  const {
+    active,
+    services: serviceList,
+    loading: queuesLoading,
+    error: queuesError,
+  } = useMyQueues(loggedInEmail);
 
   const openServices = serviceList.filter((s) => s.isOpen);
-  const waitingFor = (serviceId) =>
-    entries.filter((e) => e.status === "waiting" && e.serviceId === serviceId)
-      .length;
 
-  const isRead = (n) => n.read || readIds.includes(n.id);
-  const markAsRead = (id) =>
-    setReadIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  const {
+    notifications: myNotifications,
+    loading: notificationsLoading,
+    error: notificationsError,
+    markAsRead,
+  } = useNotifications(loggedInEmail);
 
-  const myNotifications = notificationList
-    .filter((n) => n.userEmail === currentUser.email)
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const isRead = (n) => n.read;
   const unreadNotifications = myNotifications.filter((n) => !isRead(n));
   const recentNotifications = myNotifications.slice(
     0,
     RECENT_NOTIFICATION_COUNT,
   );
+
+  let emptyNotificationsMessage = "You have no notifications.";
+  if (!loggedInEmail) {
+    emptyNotificationsMessage = "Log in to see your notifications.";
+  } else if (notificationsLoading) {
+    emptyNotificationsMessage = "Loading notifications...";
+  } else if (notificationsError) {
+    emptyNotificationsMessage = notificationsError;
+  }
 
   return (
     <main className={styles.page}>
@@ -126,7 +126,13 @@ function Dashboard({
           </div>
         </div>
 
-        {active.length === 0 ? (
+        {queuesLoading ? (
+          <p className={styles.empty}>Loading your queues...</p>
+        ) : queuesError ? (
+          <p className={styles.empty} role="alert">
+            {queuesError}
+          </p>
+        ) : active.length === 0 ? (
           <p className={styles.empty}>You're not in a queue right now.</p>
         ) : (
           <ul className={styles.list}>
@@ -175,10 +181,17 @@ function Dashboard({
             <h2 id="services-title" className={styles.panelTitle}>
               Active services
             </h2>
-            <span className={styles.count}>{openServices.length} open</span>
+            <span className={styles.count}>
+              {openServices.length} open ·{" "}
+              <Link to="/home" className={styles.link}>
+                Join a queue
+              </Link>
+            </span>
           </div>
 
-          {openServices.length === 0 ? (
+          {queuesLoading ? (
+            <p className={styles.empty}>Loading services...</p>
+          ) : openServices.length === 0 ? (
             <p className={styles.empty}>No services are open right now.</p>
           ) : (
             <ul className={styles.list}>
@@ -190,8 +203,7 @@ function Dashboard({
                       {service.description}
                     </div>
                     <div className={styles.rowMeta}>
-                      {service.expectedDuration} min per person ·{" "}
-                      {waitingFor(service.id)} waiting
+                      {service.expectedDuration} min per person
                     </div>
                   </div>
                   <span
@@ -215,8 +227,14 @@ function Dashboard({
             </span>
           </div>
 
+          {notificationsError && recentNotifications.length > 0 && (
+            <p className={styles.empty} role="alert">
+              {notificationsError}
+            </p>
+          )}
+
           {recentNotifications.length === 0 ? (
-            <p className={styles.empty}>You have no notifications.</p>
+            <p className={styles.empty}>{emptyNotificationsMessage}</p>
           ) : (
             <ul className={styles.list}>
               {recentNotifications.map((n) => (

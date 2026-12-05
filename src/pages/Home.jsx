@@ -1,60 +1,121 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchServices } from "../data/servicesApi";
+import { fetchMyQueues, joinQueue, leaveQueue } from "../data/queueAPI";
+import { getStoredUser } from "../data/useNotifications";
+import { useAutoRefresh } from "../data/useAutoRefresh";
 
 function Home() {
+  const user = getStoredUser();
+  const email = user?.role === "user" ? user.email : null;
+
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("");
-  const [priority, setPriority] = useState("Low");
+  const [serviceId, setServiceId] = useState("");
   const [description, setDescription] = useState("");
 
-  const navigate = useNavigate();
+  const [serviceList, setServiceList] = useState([]);
+  const [myEntries, setMyEntries] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [leavingId, setLeavingId] = useState(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reloadCount, setReloadCount] = useState(0);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem("user");
-    navigate("/");
+  const loadedOnce = useRef(false);
+
+  // Keep the user's positions and wait times fresh while the page is open.
+  const refresh = useCallback(() => setReloadCount((n) => n + 1), []);
+  useAutoRefresh(refresh, Boolean(email));
+
+  useEffect(() => {
+    if (!email) return;
+
+    let ignore = false;
+
+    async function load() {
+      const [servicesResult, mineResult] = await Promise.all([
+        fetchServices(),
+        fetchMyQueues(email),
+      ]);
+      if (ignore) return;
+
+      if (servicesResult.ok) setServiceList(servicesResult.services);
+      if (mineResult.ok) setMyEntries(mineResult.entries);
+
+      const failed = [servicesResult, mineResult].find((r) => !r.ok);
+      if (!failed) {
+        loadedOnce.current = true;
+      } else if (!loadedOnce.current) {
+        // A failed refresh later on keeps the last good data and stays quiet.
+        setError(failed.message);
+      }
+    }
+
+    load();
+    return () => {
+      ignore = true;
+    };
+  }, [email, reloadCount]);
+
+  // Submitting the form puts the user in line for the chosen service.
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+
+    if (!email) {
+      setError("Please log in with a user account first.");
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await joinQueue(email, serviceId, title, description);
+    setSubmitting(false);
+
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+
+    setNotice(
+      `You joined ${result.entry.serviceName}. Your ticket is ${result.entry.ticketNumber} (position #${result.entry.position}).`,
+    );
+    setTitle("");
+    setServiceId("");
+    setDescription("");
+    setReloadCount((n) => n + 1);
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
+  const handleLeave = async (entry) => {
+    setError("");
+    setNotice("");
+    setLeavingId(entry.id);
 
-    alert("Ticket submitted!");
+    const result = await leaveQueue(email, entry.id);
+    if (result.ok) {
+      setNotice(`You left the ${entry.serviceName} queue.`);
+    } else {
+      setError(result.message);
+    }
 
-    setTitle("");
-    setCategory("");
-    setPriority("Low");
-    setDescription("");
+    setLeavingId(null);
+    setReloadCount((n) => n + 1);
   };
 
   return (
     <div className="home-page">
-
-      <nav className="navbar">
-        <h2>QueueSmart</h2>
-
-        <div>
-          <span>IT Help Desk</span>
-          <button
-            className="logout-button"
-            onClick={handleLogout}
-          >
-            Log Out
-          </button>
-        </div>
-      </nav>
-
       <main className="home-content">
-
         <div className="welcome">
           <h1>IT Help Desk</h1>
           <p>Submit a ticket and track your IT support requests.</p>
         </div>
 
         <div className="ticket-form-container">
-
           <h2>Create a Ticket</h2>
 
-          <form onSubmit={handleSubmit}>
+          {error && <p role="alert">{error}</p>}
+          {notice && <p role="status">{notice}</p>}
 
+          <form onSubmit={handleSubmit}>
             <label>Issue Title</label>
             <input
               type="text"
@@ -64,19 +125,23 @@ function Home() {
               required
             />
 
-            <label>Issue Category</label>
+            <label>Service</label>
             <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              value={serviceId}
+              onChange={(e) => setServiceId(e.target.value)}
               required
             >
-              <option value="">Select a category</option>
-              <option value="Wi-Fi">Wi-Fi</option>
-              <option value="Account">Account / Login</option>
-              <option value="Email">Email</option>
-              <option value="Software">Software</option>
-              <option value="Hardware">Hardware</option>
-              <option value="Other">Other</option>
+              <option value="">Select a service</option>
+              {serviceList.map((service) => (
+                <option
+                  key={service.id}
+                  value={service.id}
+                  disabled={!service.isOpen}
+                >
+                  {service.name}
+                  {service.isOpen ? "" : " (closed)"}
+                </option>
+              ))}
             </select>
 
             <label>Description</label>
@@ -87,19 +152,38 @@ function Home() {
               required
             />
 
-            <button type="submit">Submit Ticket</button>
-
+            <button type="submit" disabled={submitting}>
+              {submitting ? "Joining..." : "Submit Ticket"}
+            </button>
           </form>
-
         </div>
 
         <div className="my-tickets">
           <h2>My Tickets</h2>
-          <p>You currently have no open tickets.</p>
+          {myEntries.length === 0 ? (
+            <p>You currently have no open tickets.</p>
+          ) : (
+            <ul>
+              {myEntries.map((entry) => (
+                <li key={entry.id}>
+                  {entry.ticketNumber} · {entry.serviceName} · Position #
+                  {entry.position}
+                  {entry.position === 1
+                    ? " (you're next)"
+                    : ` · ~${entry.estimatedWait} min wait`}{" "}
+                  <button
+                    type="button"
+                    onClick={() => handleLeave(entry)}
+                    disabled={leavingId === entry.id}
+                  >
+                    Leave queue
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-
       </main>
-
     </div>
   );
 }
